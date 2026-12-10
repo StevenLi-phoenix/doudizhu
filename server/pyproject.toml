@@ -1,0 +1,17 @@
+[project]
+name = "doudizhu-server"
+version = "0.1.0"
+description = "斗地主 AI 引擎 FastAPI 中间件"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pybind11>=2.11",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "pytest-asyncio"]
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.backends.legacy:build"

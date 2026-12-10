@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>斗地主 AI</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+      background: radial-gradient(ellipse at 50% 30%, #2d7a47 0%, #1a4a25 60%, #0f2e18 100%);
+      color: #fff;
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* ── Header ─────────────────────────────────────────────── */
+    header {
+      background: rgba(0,0,0,0.55);
+      padding: 7px 14px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      backdrop-filter: blur(4px);
+    }
+    header h1 { font-size: 1.05rem; font-weight: 800; letter-spacing: 1px; white-space: nowrap; }
+
+    #status-msg {
+      margin-left: auto;
+      font-size: 0.76rem;
+      opacity: 0.65;
+      font-style: italic;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 340px;
+    }
+
+    /* ── Buttons ─────────────────────────────────────────────── */
+    .btn {
+      padding: 5px 13px;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+      font-size: 0.8rem;
+      font-weight: 700;
+      transition: opacity .15s, transform .1s;
+      white-space: nowrap;
+      line-height: 1.3;
+    }
+    .btn:hover:not(:disabled) { opacity: .82; transform: translateY(-1px); }
+    .btn:active:not(:disabled) { transform: translateY(0); }
+    .btn:disabled { opacity: .32; cursor: not-allowed; transform: none !important; }
+    .btn-amber  { background: #f59e0b; color: #111; }
+    .btn-blue   { background: #2563eb; color: #fff; }
+    .btn-green  { background: #16a34a; color: #fff; }
+    .btn-ghost  { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.2); }
+    .btn-sm { padding: 3px 9px; font-size: 0.74rem; }
+
+    /* ── Toggle ──────────────────────────────────────────────── */
+    .toggle-label {
+      display: flex; align-items: center; gap: 5px;
+      font-size: 0.76rem; cursor: pointer; white-space: nowrap;
+    }
+    .toggle-label input { cursor: pointer; accent-color: #f59e0b; }
+
+    /* ── Layout ──────────────────────────────────────────────── */
+    #game-container {
+      flex: 1; min-height: 0;
+      display: flex; gap: 7px; padding: 7px;
+    }
+
+    #main-area {
+      flex: 1; min-height: 0; min-width: 0;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+
+    /* ── Player Sections ─────────────────────────────────────── */
+    .psec {
+      background: rgba(0,0,0,.22);
+      border-radius: 8px;
+      padding: 7px 11px;
+      border: 2px solid transparent;
+      transition: border-color .3s, background .3s, box-shadow .3s;
+      flex-shrink: 0;
+    }
+    .psec.active {
+      border-color: rgba(255,215,0,.65);
+      background: rgba(0,0,0,.35);
+      box-shadow: 0 0 16px rgba(255,215,0,.12);
+    }
+
+    .p-header {
+      display: flex; align-items: center; gap: 7px;
+      margin-bottom: 5px;
+    }
+    .p-name { font-size: 0.82rem; font-weight: 800; }
+    .p-name.landlord { color: #f87171; }
+    .p-name.peasant1 { color: #60a5fa; }
+    .p-name.peasant2 { color: #4ade80; }
+
+    .turn-badge {
+      background: rgba(255,215,0,.85); color: #111;
+      border-radius: 4px; padding: 1px 6px;
+      font-size: 0.68rem; font-weight: 800;
+      display: none;
+    }
+    .psec.active .turn-badge { display: inline; }
+
+    .card-count {
+      background: rgba(255,255,255,.14);
+      border-radius: 4px; padding: 1px 5px; font-size: 0.7rem;
+    }
+
+    /* ── Cards ───────────────────────────────────────────────── */
+    .hand { display: flex; flex-wrap: wrap; gap: 3px; min-height: 32px; }
+
+    .card {
+      background: #fff; color: #111;
+      border-radius: 4px; border: 1.5px solid #d1d5db;
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800;
+      transition: transform .12s, box-shadow .12s, border-color .12s, background .12s;
+      flex-shrink: 0; line-height: 1; cursor: default;
+    }
+    .card.lg { width: 42px; height: 58px; font-size: .98rem; }
+    .card.sm { width: 29px; height: 40px; font-size: .74rem; }
+    .card.xs { width: 26px; height: 36px; font-size: .68rem; }
+
+    /* Rank colours */
+    .card.r-high  { background: #e0f2fe; }
+    .card.r-ace   { background: #fef9c3; }
+    .card.r-two   { background: #fce7f3; }
+    .card.r-joker {
+      background: linear-gradient(135deg,#fbbf24 0%,#f97316 100%);
+      color: #fff; font-size: .62rem; text-align: center; line-height: 1.15;
+    }
+    .card.r-joker.sm { font-size: .54rem; }
+
+    /* States */
+    .card.sel {
+      cursor: pointer;
+      border-color: #2563eb; background: #dbeafe !important; color: #1e40af;
+      transform: translateY(-10px);
+      box-shadow: 0 10px 20px rgba(0,0,0,.4);
+    }
+    .card.clickable { cursor: pointer; }
+    .card.clickable:hover { transform: translateY(-4px); box-shadow: 0 6px 12px rgba(0,0,0,.3); }
+    .card.clickable.sel:hover { transform: translateY(-12px); }
+
+    .card.back {
+      background: #1e40af; border-color: #1d4ed8;
+      cursor: default;
+    }
+    .card.back::after { content: '🂠'; font-size: 1.1rem; opacity: .5; }
+
+    /* ── Per-Player Toggles ─────────────────────────────────── */
+    .p-toggles { display: flex; gap: 4px; }
+    .p-toggle {
+      padding: 1px 6px; border-radius: 8px;
+      font-size: 0.63rem; font-weight: 800;
+      cursor: pointer; border: 1px solid; transition: background .15s, color .15s, opacity .15s;
+      line-height: 1.5;
+    }
+    .p-toggle.ai-tog        { background: #16a34a; color: #fff; border-color: #15803d; }
+    .p-toggle.ai-tog.off    { background: rgba(255,255,255,.07); color: rgba(255,255,255,.35); border-color: rgba(255,255,255,.12); }
+    .p-toggle.show-tog      { background: #2563eb; color: #fff; border-color: #1d4ed8; }
+    .p-toggle.show-tog.off  { background: rgba(255,255,255,.07); color: rgba(255,255,255,.35); border-color: rgba(255,255,255,.12); }
+
+    /* ── Win-Rate Bar ────────────────────────────────────────── */
+    .wr-wrap {
+      margin-left: auto;
+      display: flex; align-items: center; gap: 5px;
+    }
+    .wr-label { font-size: .68rem; opacity: .75; min-width: 30px; text-align: right; }
+    .wr-track {
+      width: 56px; height: 6px;
+      background: rgba(255,255,255,.15);
+      border-radius: 3px; overflow: hidden;
+    }
+    .wr-fill {
+      height: 100%; border-radius: 3px;
+      transition: width .5s ease, background-color .5s ease;
+    }
+
+    /* ── Table Section ───────────────────────────────────────── */
+    #table-sec {
+      flex: 1; min-height: 0;
+      background: rgba(0,0,0,.18);
+      border-radius: 8px;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      gap: 9px; padding: 10px;
+      position: relative;
+    }
+
+    #cp-line { font-size: .88rem; font-weight: 700; }
+
+    #lm-area { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    #lm-label { font-size: .72rem; opacity: .6; }
+    #lm-cards { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; min-height: 38px; align-items: center; }
+
+    /* AI panel */
+    #ai-panel {
+      background: rgba(0,0,0,.38);
+      border-radius: 7px; padding: 8px 13px;
+      width: min(440px, 96%);
+    }
+    #ai-panel.hidden { display: none; }
+    #ai-hdr { font-size: .75rem; opacity: .65; margin-bottom: 4px; }
+    #ai-best { font-size: .88rem; color: #86efac; margin-bottom: 7px; }
+    #ai-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .chip {
+      background: rgba(255,255,255,.11);
+      border: 1px solid rgba(255,255,255,.18);
+      border-radius: 4px; padding: 2px 8px; font-size: .72rem;
+      cursor: pointer; transition: background .1s;
+    }
+    .chip:hover { background: rgba(255,255,255,.22); }
+    .chip.best { border-color: #86efac; color: #86efac; }
+    .chip.pass-chip { border-color: #fca5a5; color: #fca5a5; }
+
+    /* Action bar */
+    #action-bar {
+      display: flex; gap: 8px; align-items: center;
+    }
+    #action-bar.hidden { display: none !important; }
+
+    /* ── Log Panel ───────────────────────────────────────────── */
+    #log-panel {
+      width: 185px; flex-shrink: 0;
+      background: rgba(0,0,0,.28);
+      border-radius: 8px; padding: 8px;
+      overflow-y: auto;
+      display: flex; flex-direction: column;
+    }
+    #log-title { font-size: .78rem; font-weight: 700; opacity: .6; margin-bottom: 7px; flex-shrink: 0; }
+    #log-entries { display: flex; flex-direction: column; gap: 0; }
+    .log-row {
+      display: flex; gap: 4px;
+      padding: 3px 2px; border-bottom: 1px solid rgba(255,255,255,.06);
+      align-items: center; flex-wrap: wrap;
+    }
+    .lp { font-weight: 800; flex-shrink: 0; min-width: 26px; font-size: .72rem; }
+    .log-cards { display: flex; flex-wrap: wrap; gap: 2px; }
+    .log-pass-badge {
+      background: rgba(255,255,255,.1); border-radius: 3px;
+      padding: 1px 5px; font-size: .66rem; opacity: .5; font-style: italic;
+    }
+    /* xxs card size for log */
+    .card.xxs { width: 22px; height: 30px; font-size: .58rem; border-radius: 3px; border-width: 1px; }
+
+    /* ── Game-Over Overlay ───────────────────────────────────── */
+    #over-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.72);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 200; backdrop-filter: blur(4px);
+    }
+    #over-overlay.hidden { display: none !important; }
+    .over-modal {
+      background: #1e293b; border: 1px solid rgba(255,255,255,.12);
+      border-radius: 18px; padding: 38px 52px; text-align: center;
+      box-shadow: 0 30px 60px rgba(0,0,0,.6);
+    }
+    .over-modal .em  { font-size: 3.5rem; margin-bottom: 8px; }
+    .over-modal .ttl { font-size: 1.6rem; font-weight: 800; margin-bottom: 6px; }
+    .over-modal .sub { font-size: 1rem; color: #fbbf24; margin-bottom: 26px; }
+
+    /* ── Misc ────────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 2px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ───────────────────────────────────────────────────────── -->
+<header>
+  <h1>🃏 斗地主 AI</h1>
+  <button class="btn btn-amber" onclick="newGame()">新游戏</button>
+  <button class="btn btn-ghost" id="btn-export" onclick="exportHistory()" disabled title="导出当前对局出牌历史">📥 导出记录</button>
+  <label class="toggle-label">
+    <input type="checkbox" id="cb-auto" onchange="onToggleAuto()">
+    AI 全自动
+  </label>
+  <span id="status-msg">点击「新游戏」开始</span>
+</header>
+
+<!-- ── Game Container ────────────────────────────────────────────────── -->
+<div id="game-container">
+  <div id="main-area">
+
+    <!-- P1 农民1 -->
+    <div id="ps1" class="psec">
+      <div class="p-header">
+        <span class="p-name peasant1">🌾 农民1</span>
+        <span class="turn-badge">出牌中</span>
+        <span id="cnt1" class="card-count">17张</span>
+        <div class="wr-wrap">
+          <span class="wr-label" id="wr-label1">—</span>
+          <div class="wr-track"><div class="wr-fill" id="wr-fill1" style="width:50%;background:#6b7280"></div></div>
+        </div>
+        <div class="p-toggles">
+          <button class="p-toggle ai-tog" id="aitog1" onclick="togglePlayerAI(1)" title="AI托管">AI</button>
+          <button class="p-toggle show-tog" id="showtog1" onclick="toggleShowHand(1)" title="显示/隐藏手牌">👁</button>
+        </div>
+      </div>
+      <div id="hand1" class="hand"></div>
+    </div>
+
+    <!-- Table -->
+    <div id="table-sec">
+      <div id="cp-line">点击「新游戏」开始</div>
+      <div id="lm-area">
+        <div id="lm-label"></div>
+        <div id="lm-cards"><span style="opacity:.3;font-size:.8rem">—</span></div>
+      </div>
+
+      <!-- 底牌展示（抢地主阶段及对局中持续显示） -->
+      <div id="kitty-row" class="hidden" style="text-align:center;margin-bottom:4px">
+        <span style="font-size:.68rem;opacity:.6;margin-right:4px">底牌</span>
+        <span id="kitty-cards"></span>
+      </div>
+
+      <div id="ai-panel" class="hidden">
+        <div id="ai-hdr">🤖 AI 分析</div>
+        <div id="ai-best"></div>
+        <div id="ai-chips"></div>
+      </div>
+
+      <div id="action-bar" class="hidden">
+        <button class="btn btn-blue" id="btn-ai" onclick="requestAI()">🤖 AI建议</button>
+        <button class="btn btn-green" id="btn-play" onclick="playSelected()" disabled>出牌</button>
+        <button class="btn btn-ghost" id="btn-pass" onclick="playPass()">过牌</button>
+      </div>
+    </div>
+
+    <!-- P2 农民2 -->
+    <div id="ps2" class="psec">
+      <div class="p-header">
+        <span class="p-name peasant2">🌾 农民2</span>
+        <span class="turn-badge">出牌中</span>
+        <span id="cnt2" class="card-count">17张</span>
+        <div class="wr-wrap">
+          <span class="wr-label" id="wr-label2">—</span>
+          <div class="wr-track"><div class="wr-fill" id="wr-fill2" style="width:50%;background:#6b7280"></div></div>
+        </div>
+        <div class="p-toggles">
+          <button class="p-toggle ai-tog" id="aitog2" onclick="togglePlayerAI(2)" title="AI托管">AI</button>
+          <button class="p-toggle show-tog" id="showtog2" onclick="toggleShowHand(2)" title="显示/隐藏手牌">👁</button>
+        </div>
+      </div>
+      <div id="hand2" class="hand"></div>
+    </div>
+
+    <!-- P0 地主 -->
+    <div id="ps0" class="psec">
+      <div class="p-header">
+        <span class="p-name landlord">👑 地主</span>
+        <span class="turn-badge">出牌中</span>
+        <span id="cnt0" class="card-count">20张</span>
+        <div class="wr-wrap">
+          <span class="wr-label" id="wr-label0">—</span>
+          <div class="wr-track"><div class="wr-fill" id="wr-fill0" style="width:50%;background:#6b7280"></div></div>
+        </div>
+        <div class="p-toggles">
+          <button class="p-toggle ai-tog" id="aitog0" onclick="togglePlayerAI(0)" title="AI托管">AI</button>
+          <button class="p-toggle show-tog" id="showtog0" onclick="toggleShowHand(0)" title="显示/隐藏手牌">👁</button>
+        </div>
+      </div>
+      <div id="hand0" class="hand"></div>
+    </div>
+
+  </div><!-- /#main-area -->
+
+  <!-- Log -->
+  <div id="log-panel">
+    <div id="log-title">游戏记录</div>
+    <div id="log-entries"></div>
+  </div>
+</div><!-- /#game-container -->
+
+<!-- Game Over -->
+<div id="over-overlay" class="hidden">
+  <div class="over-modal">
+    <div class="em" id="over-em"></div>
+    <div class="ttl" id="over-ttl"></div>
+    <div class="sub" id="over-sub"></div>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:4px">
+      <button class="btn btn-amber" style="font-size:.95rem;padding:10px 28px" onclick="newGame()">再来一局</button>
+      <button class="btn btn-ghost" style="font-size:.95rem;padding:10px 20px" onclick="exportHistory()">📥 导出对局</button>
+      <button class="btn btn-ghost" style="font-size:.95rem;padding:10px 20px" onclick="dismissOver()">↩ 查看棋盘</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── JavaScript ──────────────────────────────────────────────────────────── -->
+<script>
+'use strict';
+
+// ── Constants ───────────────────────────────────────────────────────────────
+const API        = 'http://localhost:8000';
+const RANK_CHARS  = '3456789TJQKA2XY';
+const RANK_LABELS = ['3','4','5','6','7','8','9','10','J','Q','K','A','2','小王','大王'];
+const RANK_IDX    = Object.fromEntries([...RANK_CHARS].map((c,i) => [c,i]));
+
+const P_COLOR  = ['#f87171','#60a5fa','#4ade80'];
+const P_SHORT  = ['地主','农民1','农民2'];
+const P_BRIEF  = ['地','民1','民2'];
+
+const MAIN_CNT = {
+  SOLO:1, CHAIN_S:1,
+  PAIR:2, CHAIN_P:2,
+  TRIO:3, 'TRIO+S':3, 'TRIO+P':3, CHAIN_T:3, 'AIR+S':3, 'AIR+P':3,
+  BOMB:4, '4+2S':4, '4+2P':4,
+};
+const KICK_PAIR = new Set(['TRIO+P','AIR+P','4+2P']);
+
+// ── Game State ───────────────────────────────────────────────────────────────
+let G = blank();
+
+function blank() {
+  return {
+    hands: ['','',''],
+    cp: 0,
+    lastMove: '',
+    lmp: -1,
+    passCount: 0,
+    history: [],
+    over: false,
+    winner: -1,
+    sel: new Set(),
+    aiResult: null,
+    aiBusy: false,
+    autoPlay: false,
+    autoTimer: null,
+    started: false,
+    winRates: [null, null, null],  // 各玩家自己视角的本方胜率
+    initHands: ['','',''],
+    startedAt: null,
+    kitty: '',              // 3 张底牌
+    playerIsAI:  [true, true, true],    // 各玩家是否 AI 托管
+    showHand:    [true, true, true],    // 各玩家手牌是否可见
+  };
+}
+
+// ── Card / Move helpers ───────────────────────────────────────────────────────
+
+function rankCls(c) {
+  if (c==='X'||c==='Y') return 'r-joker';
+  if (c==='2') return 'r-two';
+  if (c==='A') return 'r-ace';
+  if ('TJQK'.includes(c)) return 'r-high';
+  return '';
+}
+
+function makeCard(c, size, extras) {
+  const lbl  = RANK_LABELS[RANK_IDX[c]] ?? c;
+  const cls  = ['card', size, rankCls(c), ...(extras||[])].filter(Boolean).join(' ');
+  return { cls, lbl };
+}
+
+// Parse move string → array of rank chars used
+function moveCards(mv) {
+  if (!mv || mv==='PASS') return [];
+  if (mv.startsWith('ROCKET')) return ['X','Y'];
+  const m = mv.match(/^([^(]+)\((.+)\)$/);
+  if (!m) return [];
+  const [,type,inner] = m;
+  const pi = inner.indexOf('+');
+  const mainS = pi>=0 ? inner.slice(0,pi) : inner;
+  const kickS = pi>=0 ? inner.slice(pi+1) : '';
+  const xi  = mainS.indexOf('x');
+  const ri  = parseInt(xi>=0 ? mainS.slice(0,xi) : mainS);
+  const len = xi>=0 ? parseInt(mainS.slice(xi+1)) : 1;
+  const mc  = MAIN_CNT[type] ?? 1;
+  const out = [];
+  for (let i=0;i<len;i++) for (let j=0;j<mc;j++) out.push(RANK_CHARS[ri+i]);
+  if (kickS) {
+    const kc = KICK_PAIR.has(type) ? 2 : 1;
+    for (const k of kickS.split(',').map(Number))
+      for (let j=0;j<kc;j++) out.push(RANK_CHARS[k]);
+  }
+  return out;
+}
+
+function applyMv(hand, mv) {
+  if (mv==='PASS') return hand;
+  const h = [...hand];
+  for (const c of moveCards(mv)) { const i=h.indexOf(c); if(i>=0) h.splice(i,1); }
+  return h.join('');
+}
+
+function moveLabel(mv) {
+  if (!mv||mv==='PASS') return '过牌';
+  const cs = moveCards(mv);
+  return cs.length ? cs.map(c=>RANK_LABELS[RANK_IDX[c]]).join(' ') : mv;
+}
+
+function sortedStr(arr) { return [...arr].sort().join(''); }
+
+// ── API ───────────────────────────────────────────────────────────────────────
+
+async function apiFetch(path, body) {
+  const r = await fetch(API+path, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) { const t=await r.text().catch(()=>r.statusText); throw new Error(`HTTP ${r.status}: ${t}`); }
+  return r.json();
+}
+
+async function apiDeal()         { return apiFetch('/api/deal', {}); }
+async function apiEvaluateHand(hand) { return apiFetch('/api/evaluate-hand', { hand }); }
+async function apiLegalMoves(hand, lastMove) {
+  return apiFetch('/api/legal-moves', { hand, last_move: lastMove||null });
+}
+async function apiAnalyze(cp) {
+  return apiFetch('/api/analyze', {
+    my_hand:          G.hands[cp],
+    my_player:        cp,
+    played_cards:     playedStr(),
+    remaining_counts: G.hands.map(h=>h.length),
+    last_move:        G.lastMove || null,
+    last_move_player: G.lmp >= 0 ? G.lmp : cp,
+    opponent_hands:   [],       // 不透视对手手牌
+    mode:             'auto',   // imperfect(MCTS) 或残局自动切 perfect
+  });
+}
+
+function playedStr() {
+  const cnt = {};
+  for (const e of G.history) {
+    if (e.mv==='PASS') continue;
+    for (const c of moveCards(e.mv)) cnt[c]=(cnt[c]||0)+1;
+  }
+  let s='';
+  for (const c of RANK_CHARS) s+=c.repeat(cnt[c]||0);
+  return s;
+}
+
+// ── Game Logic ────────────────────────────────────────────────────────────────
+
+async function newGame() {
+  clearAutoTimer();
+  setStatus('发牌中…');
+  try {
+    const res = await apiDeal();
+    // res.hands = [h0(17), h1(17), h2(17)], res.kitty = "3 chars"
+    const kitty = res.kitty;
+
+    // ── 抢地主：并行评估各玩家的潜在地主手牌 (17+底牌=20张) ──
+    setStatus('抢地主：评估各玩家手牌强度…');
+    const scoreResults = await Promise.all(
+      res.hands.map(h => apiEvaluateHand(h + kitty))
+    );
+    const scores = scoreResults.map(r => r.score);
+    const rawLL  = scores.indexOf(Math.max(...scores)); // 得分最高的原始玩家
+
+    // 重新排列：地主永远在 P0 位置，其余两位农民填 P1/P2
+    const arranged = ['', '', ''];
+    arranged[0] = res.hands[rawLL] + kitty;       // 地主：17 + 底牌3 = 20张
+    const farmers = [0,1,2].filter(p => p !== rawLL);
+    arranged[1]  = res.hands[farmers[0]];
+    arranged[2]  = res.hands[farmers[1]];
+
+    // 保留之前的 per-player 开关状态
+    const prevIsAI   = G.playerIsAI.slice();
+    const prevShow   = G.showHand.slice();
+
+    G = blank();
+    G.hands       = arranged;
+    G.kitty       = kitty;
+    G.initHands   = [...arranged];
+    G.startedAt   = new Date().toISOString();
+    G.started     = true;
+    G.autoPlay    = document.getElementById('cb-auto').checked;
+    G.playerIsAI  = prevIsAI;
+    G.showHand    = prevShow;
+
+    document.getElementById('over-overlay').classList.add('hidden');
+    document.getElementById('log-entries').innerHTML = '';
+    resetWrBars();
+    updateExportBtn();
+    updatePlayerToggles();
+
+    // 展示底牌 + 地主公告
+    showKittyRow(kitty);
+    const scoreStr = scores.map((s,i) => `P${i+1}:${s}`).join(' ');
+    setStatus(`玩家${rawLL+1} 手牌最强当选地主！底牌: ${kittyLabel(kitty)}  [${scoreStr}]`);
+
+    renderAll();
+    await sleep(1000);
+    setStatus('新游戏开始，地主先出');
+    if (G.autoPlay) scheduleAuto();
+  } catch(e) {
+    setStatus('发牌失败: '+e.message);
+    console.error(e);
+  }
+}
+
+// 底牌展示
+function kittyLabel(kitty) {
+  return [...kitty].map(c => moveLabel(`SOLO(${RANK_IDX[c]})`)).join(' ');
+}
+
+function showKittyRow(kitty) {
+  const row   = document.getElementById('kitty-row');
+  const span  = document.getElementById('kitty-cards');
+  const size  = 'xs';
+  span.innerHTML = [...kitty].map(c => {
+    const {cls, lbl} = makeCard(c, size, []);
+    return `<div class="${cls}" style="display:inline-flex">${lbl}</div>`;
+  }).join('');
+  row.classList.remove('hidden');
+}
+
+// Per-player toggle functions
+function togglePlayerAI(p) {
+  G.playerIsAI[p] = !G.playerIsAI[p];
+  updatePlayerToggles();
+  if (!G.playerIsAI[G.cp]) clearAutoTimer();
+  else if (G.started && !G.over && G.autoPlay) scheduleAuto();
+}
+
+function toggleShowHand(p) {
+  G.showHand[p] = !G.showHand[p];
+  updatePlayerToggles();
+  renderHand(p);
+}
+
+function updatePlayerToggles() {
+  for (let p = 0; p < 3; p++) {
+    const ai   = document.getElementById(`aitog${p}`);
+    const show = document.getElementById(`showtog${p}`);
+    if (ai)   ai.classList.toggle('off', !G.playerIsAI[p]);
+    if (show) show.classList.toggle('off', !G.showHand[p]);
+  }
+}
+
+// Returns the move type string, e.g. "SOLO", "TRIO+S", "BOMB"
+function mvType(mv) {
+  if (!mv || mv === 'PASS') return 'PASS';
+  const i = mv.indexOf('(');
+  return i >= 0 ? mv.slice(0, i) : mv;
+}
+
+// True if mv is a legal response to lastMove (or free play / pass)
+function isLegalResponse(mv, lastMove) {
+  if (!lastMove || mv === 'PASS') return true;
+  const t = mvType(mv);
+  if (t === 'BOMB' || t === 'ROCKET') return true; // 炸弹/火箭打任意
+  return t === mvType(lastMove);
+}
+
+function execMove(mv) {
+  const cp = G.cp;
+
+  // Frontend legality guard: block type-mismatched moves before touching state
+  if (mv !== 'PASS' && G.lastMove && !isLegalResponse(mv, G.lastMove)) {
+    console.error(`[非法出牌拦截] ${mv} 无法打过 ${G.lastMove}，强制改为过牌`);
+    setStatus(`⚠️ 检测到非法出牌 (${mvType(mv)} ≠ ${mvType(G.lastMove)})，已自动过牌`);
+    mv = 'PASS';
+  }
+
+  // Apply move first so remaining[] reflects post-move counts
+  if (mv !== 'PASS') {
+    G.hands[cp] = applyMv(G.hands[cp], mv);
+    G.lastMove  = mv;
+    G.lmp       = cp;
+    G.passCount = 0;
+  } else {
+    G.passCount++;
+  }
+
+  G.history.push({
+    p:         cp,
+    mv,
+    label:     mv === 'PASS' ? '过牌' : moveLabel(mv),
+    remaining: G.hands.map(h => h.length),
+  });
+  addLog(cp, mv);
+  updateExportBtn();
+
+  // Game over?
+  if (G.hands[cp].length === 0) {
+    G.over   = true;
+    G.winner = cp;
+    G.sel    = new Set();
+    G.aiResult = null;
+    renderAll();
+    showOver(cp);
+    return;
+  }
+
+  // Advance player
+  G.cp = (cp+1) % 3;
+  G.sel = new Set();
+  G.aiResult = null;
+
+  // If passCount >= 2 and next player is the one who last played → free play
+  if (G.passCount >= 2 && G.lmp >= 0 && G.cp === G.lmp) {
+    G.lastMove  = '';
+    G.lmp       = -1;
+    G.passCount = 0;
+  }
+
+  renderAll();
+
+  const who = P_SHORT[cp];
+  const what = mv==='PASS' ? '过牌' : moveLabel(mv);
+  setStatus(`${who}: ${what}`);
+
+  if (G.autoPlay && !G.over) scheduleAuto();
+}
+
+async function playPass() {
+  if (G.over || !G.started || G.aiBusy || G.playerIsAI[G.cp]) return;
+  if (!G.lastMove) { setStatus('自由出牌时不能过牌'); return; }
+  execMove('PASS');
+}
+
+async function playSelected() {
+  if (G.over || !G.started || G.aiBusy || G.playerIsAI[G.cp]) return;
+  const cp   = G.cp;
+  const chars = [...G.hands[cp]];
+  const selCh = [...G.sel].sort((a,b)=>a-b).map(i=>chars[i]);
+  if (!selCh.length) return;
+
+  // Match against cached AI result first (fast path)
+  if (G.aiResult) {
+    const candidates = [G.aiResult.best_move, ...G.aiResult.all_moves.map(m=>m.move)];
+    for (const mv of candidates) {
+      if (mv==='PASS') continue;
+      const mc = moveCards(mv);
+      if (mc.length===selCh.length && sortedStr(mc)===sortedStr(selCh)) {
+        execMove(mv); return;
+      }
+    }
+  }
+
+  // Fall back: query legal moves
+  try {
+    setStatus('匹配出牌…');
+    const res = await apiLegalMoves(G.hands[cp], G.lastMove);
+    for (const mv of res.moves) {
+      if (mv==='PASS') continue;
+      const mc = moveCards(mv);
+      if (mc.length===selCh.length && sortedStr(mc)===sortedStr(selCh)) {
+        execMove(mv); return;
+      }
+    }
+    setStatus('无效出牌组合，请重新选牌或先点 AI建议');
+  } catch(e) {
+    setStatus('出牌错误: '+e.message);
+  }
+}
+
+async function requestAI() {
+  if (G.aiBusy || G.over || !G.started) return;
+  G.aiBusy = true;
+  const btnAI = document.getElementById('btn-ai');
+  if (btnAI) { btnAI.disabled=true; btnAI.textContent='🔄 分析…'; }
+  document.getElementById('ai-panel').classList.remove('hidden');
+  document.getElementById('ai-best').textContent = '正在分析局面…';
+  document.getElementById('ai-chips').innerHTML  = '';
+
+  try {
+    const r = await apiAnalyze(G.cp);
+    G.aiResult = r;
+    // Convert to landlord-perspective win rate
+    G.winRates[G.cp] = r.win_rate;
+    renderAIPanel(r);
+    updateWinRateBars();
+    selectMvCards(r.best_move);
+    renderHand(G.cp);
+    updateBtns();
+  } catch(e) {
+    document.getElementById('ai-best').textContent = '分析失败: '+e.message;
+    setStatus('AI 错误: '+e.message);
+    console.error(e);
+  } finally {
+    G.aiBusy = false;
+    if (btnAI) { btnAI.disabled=false; btnAI.textContent='🤖 AI建议'; }
+  }
+}
+
+function selectMvCards(mv) {
+  const chars = [...G.hands[G.cp]];
+  const mc = moveCards(mv);
+  G.sel = new Set();
+  const used = new Set();
+  for (const c of mc) {
+    for (let i=0;i<chars.length;i++) {
+      if (chars[i]===c && !used.has(i)) { used.add(i); G.sel.add(i); break; }
+    }
+  }
+}
+
+function pickMove(mv) {
+  if (mv==='PASS') { playPass(); return; }
+  selectMvCards(mv);
+  if (G.aiResult) G.aiResult.best_move = mv;
+  renderHand(G.cp);
+  updateBtns();
+}
+
+// ── Win-Rate Bars ─────────────────────────────────────────────────────────────
+
+function wrColor(wr) {
+  // wr = win rate for THIS player [0,1]
+  if (wr >= 0.66) return '#4ade80';     // green = good
+  if (wr >= 0.40) return '#facc15';     // yellow = even
+  return '#f87171';                      // red = bad
+}
+
+function updateWinRateBars() {
+  // 每位玩家独立显示自己视角的本方胜率
+  for (let p = 0; p < 3; p++) {
+    if (G.winRates[p] !== null) setWrBar(p, G.winRates[p]);
+  }
+}
+
+function setWrBar(p, wr) {
+  const lbl  = document.getElementById(`wr-label${p}`);
+  const fill = document.getElementById(`wr-fill${p}`);
+  if (!lbl || !fill) return;
+  const pct = Math.round(wr * 100);
+  lbl.textContent = pct + '%';
+  fill.style.width = pct + '%';
+  fill.style.backgroundColor = wrColor(wr);
+}
+
+function resetWrBars() {
+  for (let p=0;p<3;p++) {
+    const lbl  = document.getElementById(`wr-label${p}`);
+    const fill = document.getElementById(`wr-fill${p}`);
+    if (lbl) lbl.textContent = '—';
+    if (fill) { fill.style.width='50%'; fill.style.backgroundColor='#6b7280'; }
+  }
+}
+
+// ── Auto-Play ─────────────────────────────────────────────────────────────────
+
+function clearAutoTimer() {
+  if (G.autoTimer) { clearTimeout(G.autoTimer); G.autoTimer=null; }
+}
+function scheduleAuto() {
+  clearAutoTimer();
+  if (!G.autoPlay || !G.playerIsAI[G.cp]) return; // 人类玩家跳过自动
+  G.autoTimer = setTimeout(runAutoStep, 200);
+}
+async function runAutoStep() {
+  if (!G.autoPlay || G.over || !G.started || !G.playerIsAI[G.cp]) return;
+  const cp = G.cp;
+  setStatus(`${P_SHORT[cp]} 思考中…`);
+  try {
+    const r = await apiAnalyze(cp);
+    G.aiResult = r;
+    G.winRates[cp] = r.win_rate;
+    renderAIPanel(r);
+    updateWinRateBars();
+    selectMvCards(r.best_move);
+    renderHand(cp);
+    updateBtns();
+    await sleep(380);
+    if (G.autoPlay && !G.over && G.cp===cp) execMove(r.best_move);
+  } catch(e) {
+    setStatus('自动对局出错: '+e.message);
+    G.autoPlay = false;
+    document.getElementById('cb-auto').checked = false;
+    console.error(e);
+  }
+}
+function onToggleAuto() {
+  G.autoPlay = document.getElementById('cb-auto').checked;
+  if (G.autoPlay && G.started && !G.over) scheduleAuto();
+  else clearAutoTimer();
+}
+function sleep(ms) { return new Promise(r=>setTimeout(r,ms)); }
+
+// ── Rendering ─────────────────────────────────────────────────────────────────
+
+function renderAll() {
+  for (let p=0;p<3;p++) {
+    renderHand(p);
+    document.getElementById(`cnt${p}`).textContent = G.hands[p].length+'张';
+    document.getElementById(`ps${p}`).classList.toggle('active', p===G.cp && !G.over);
+  }
+  renderTable();
+  updateBtns();
+  // Hide AI panel on move transitions (when G.aiResult was cleared)
+  if (!G.aiResult) document.getElementById('ai-panel').classList.add('hidden');
+}
+
+function renderHand(p) {
+  const el       = document.getElementById(`hand${p}`);
+  const hand     = G.hands[p];
+  const isCP     = p === G.cp && !G.over && G.started;
+  const isHuman  = !G.playerIsAI[p];
+  const canClick = isCP && isHuman;
+  const show     = G.showHand[p]; // per-player visibility
+
+  if (!hand) { el.innerHTML = ''; return; }
+
+  const size  = p === 0 ? 'lg' : 'sm';
+  const chars = [...hand];
+
+  el.innerHTML = chars.map((c, i) => {
+    if (!show) {
+      const {cls} = makeCard(c, size, ['back']);
+      return `<div class="${cls}"></div>`;
+    }
+    const extras = [];
+    if (canClick) extras.push('clickable');
+    if (canClick && G.sel.has(i)) extras.push('sel');
+    const {cls, lbl} = makeCard(c, size, extras);
+    return `<div class="${cls}" data-i="${i}">${lbl}</div>`;
+  }).join('');
+
+  if (canClick) {
+    el.querySelectorAll('.card').forEach(card => {
+      card.onclick = () => {
+        const i = parseInt(card.dataset.i);
+        if (G.sel.has(i)) G.sel.delete(i); else G.sel.add(i);
+        G.aiResult = null;
+        document.getElementById('ai-panel').classList.add('hidden');
+        renderHand(p);
+        updateBtns();
+      };
+    });
+  }
+}
+
+function renderTable() {
+  const cpLine  = document.getElementById('cp-line');
+  const lmLabel = document.getElementById('lm-label');
+  const lmCards = document.getElementById('lm-cards');
+
+  if (!G.started || G.over) {
+    cpLine.textContent = G.over ? '' : '点击「新游戏」开始';
+    lmLabel.textContent = '';
+    lmCards.innerHTML = '<span style="opacity:.3;font-size:.8rem">—</span>';
+    return;
+  }
+
+  const name = P_SHORT[G.cp];
+  const col  = P_COLOR[G.cp];
+  cpLine.innerHTML = `<span style="color:${col}">${name}</span> 的回合`;
+
+  if (G.lastMove) {
+    const lmName = P_SHORT[G.lmp];
+    lmLabel.textContent = `${lmName} 出牌`;
+    const cs = moveCards(G.lastMove);
+    lmCards.innerHTML = cs.map(c => {
+      const {cls,lbl} = makeCard(c,'lg',[]);
+      return `<div class="${cls}">${lbl}</div>`;
+    }).join('');
+  } else {
+    lmLabel.textContent = '自由出牌';
+    lmCards.innerHTML = '<span style="opacity:.3;font-size:.8rem">—</span>';
+  }
+}
+
+function updateBtns() {
+  const active   = G.started && !G.over;
+  const isHuman  = active && !G.playerIsAI[G.cp]; // 当前轮到人类玩家
+  const bar      = document.getElementById('action-bar');
+  bar.classList.toggle('hidden', !isHuman); // 只在人类回合显示操作栏
+
+  if (isHuman) {
+    document.getElementById('btn-play').disabled = G.sel.size === 0 || G.aiBusy;
+    document.getElementById('btn-pass').disabled = !G.lastMove || G.aiBusy;
+    document.getElementById('btn-ai').disabled   = G.aiBusy;
+  }
+}
+
+// Cached sorted moves list for chip click lookup
+let _chipMoves = [];
+
+function renderAIPanel(r) {
+  document.getElementById('ai-panel').classList.remove('hidden');
+  const wr  = Math.round(r.win_rate*100);
+  const lbl = r.best_move==='PASS' ? '过牌' : moveLabel(r.best_move);
+
+  // Win rate bar for best move
+  const barW = Math.round(r.win_rate*100);
+  const barC = wrColor(r.win_rate);
+  document.getElementById('ai-best').innerHTML =
+    `最优: <strong>${lbl}</strong>&nbsp; ` +
+    `<span style="color:#86efac;font-weight:700">${wr}%</span> ` +
+    `<span style="display:inline-block;vertical-align:middle;margin:0 4px;` +
+    `width:70px;height:8px;background:rgba(255,255,255,.15);border-radius:4px;overflow:hidden">` +
+    `<span style="display:block;height:100%;width:${barW}%;background:${barC};border-radius:4px;transition:width .4s"></span>` +
+    `</span> ` +
+    `<span style="opacity:.45;font-size:.73rem">${r.time_sec.toFixed(2)}s</span>`;
+
+  const sorted = [...r.all_moves].sort((a,b)=>b.win_rate-a.win_rate).slice(0,12);
+  _chipMoves = sorted;  // Cache for click handler
+
+  const chipsEl = document.getElementById('ai-chips');
+  chipsEl.innerHTML = sorted.map((ms, idx) => {
+    const lbl_ = ms.move==='PASS' ? '过' : moveLabel(ms.move);
+    const wr_  = Math.round(ms.win_rate*100);
+    const best = ms.move===r.best_move ? 'best' : '';
+    const pass = ms.move==='PASS' ? 'pass-chip' : '';
+    // Use data-idx to avoid quoting issues
+    return `<span class="chip ${best} ${pass}" title="${ms.move}" data-idx="${idx}">${lbl_} ${wr_}%</span>`;
+  }).join('');
+
+  // Attach click handlers
+  chipsEl.querySelectorAll('.chip').forEach(el => {
+    el.onclick = () => {
+      const idx = parseInt(el.dataset.idx);
+      if (!isNaN(idx) && _chipMoves[idx]) pickMove(_chipMoves[idx].move);
+    };
+  });
+}
+
+function showOver(winner) {
+  const isLL = winner===0;
+  document.getElementById('over-em').textContent  = isLL ? '🏆' : '🎉';
+  document.getElementById('over-ttl').textContent = isLL ? '地主胜利！' : '农民胜利！';
+  document.getElementById('over-sub').textContent = `${P_SHORT[winner]} 打完所有手牌`;
+  document.getElementById('over-overlay').classList.remove('hidden');
+  clearAutoTimer();
+}
+
+function dismissOver() {
+  document.getElementById('over-overlay').classList.add('hidden');
+}
+
+function addLog(p, mv) {
+  const el  = document.getElementById('log-entries');
+  const isP = mv === 'PASS';
+  const div = document.createElement('div');
+  div.className = 'log-row';
+  div.title = mv;
+
+  let inner = '';
+  if (isP) {
+    inner = `<span class="log-pass-badge">过</span>`;
+  } else {
+    const cs = moveCards(mv);
+    inner = `<div class="log-cards">${
+      cs.map(c => {
+        const {cls, lbl} = makeCard(c, 'xxs', []);
+        return `<div class="${cls}">${lbl}</div>`;
+      }).join('')
+    }</div>`;
+  }
+
+  div.innerHTML =
+    `<span class="lp" style="color:${P_COLOR[p]}">${P_BRIEF[p]}</span>${inner}`;
+  el.prepend(div);
+}
+
+function setStatus(msg) {
+  document.getElementById('status-msg').textContent = msg;
+}
+
+// ── Export ───────────────────────────────────────────────────────────────────
+
+function updateExportBtn() {
+  const btn = document.getElementById('btn-export');
+  if (btn) btn.disabled = !G.started || G.history.length === 0;
+}
+
+function exportHistory() {
+  if (!G.started || G.history.length === 0) return;
+
+  const NAMES = ['地主', '农民1', '农民2'];
+
+  // Build moves array with full detail
+  const moves = G.history.map((e, i) => ({
+    step:        i + 1,
+    player:      e.p,
+    player_name: NAMES[e.p],
+    move:        e.mv,
+    label:       e.label,
+    is_pass:     e.mv === 'PASS',
+    remaining: {
+      '地主':  e.remaining[0],
+      '农民1': e.remaining[1],
+      '农民2': e.remaining[2],
+    },
+  }));
+
+  // Build text replay for human reading
+  const initHands = G.initHands;
+  const lines = [
+    '=== 斗地主对局记录 ===',
+    `日期: ${G.startedAt ? G.startedAt.replace('T',' ').slice(0,19) : ''}`,
+    `结果: ${G.over ? (G.winner === 0 ? '地主胜' : '农民胜') + `（${NAMES[G.winner]} 打完所有手牌）` : '未结束'}`,
+    '',
+    '初始手牌:',
+    `  地主  (${initHands[0].length}张): ${[...initHands[0]].map(c=>RANK_LABELS[RANK_IDX[c]]).join(' ')}`,
+    `  农民1 (${initHands[1].length}张): ${[...initHands[1]].map(c=>RANK_LABELS[RANK_IDX[c]]).join(' ')}`,
+    `  农民2 (${initHands[2].length}张): ${[...initHands[2]].map(c=>RANK_LABELS[RANK_IDX[c]]).join(' ')}`,
+    '',
+    '出牌过程:',
+    ...moves.map(m => {
+      const rem = `剩余: 地主${m.remaining['地主']}张 农民1-${m.remaining['农民1']}张 农民2-${m.remaining['农民2']}张`;
+      const step = String(m.step).padStart(3);
+      const name = m.player_name.padEnd(4);
+      const lbl  = m.label.padEnd(25);
+      return `  步${step}  ${name}: ${lbl}  [${m.move}]  ${rem}`;
+    }),
+  ];
+
+  const payload = {
+    version:     1,
+    exported_at: new Date().toISOString(),
+    result: {
+      finished:     G.over,
+      winner_player: G.winner,
+      winner_name:  G.over ? NAMES[G.winner] : null,
+      winner_team:  G.over ? (G.winner === 0 ? '地主' : '农民') : null,
+    },
+    initial_hands: {
+      '地主(P0)':  initHands[0],
+      '农民1(P1)': initHands[1],
+      '农民2(P2)': initHands[2],
+    },
+    total_moves: moves.length,
+    moves,
+    text_replay: lines.join('\n'),
+  };
+
+  // Download as JSON
+  const ts  = (G.startedAt || new Date().toISOString()).replace(/[:.TZ]/g,'-').slice(0,19);
+  const name = `ddz_${ts}.json`;
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {type: 'application/json'});
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href     = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  setStatus(`已导出 ${name}（${moves.length} 步）`);
+}
+
+// ── Boot ─────────────────────────────────────────────────────────────────────
+
+window.addEventListener('load', () => {
+  fetch(API+'/health')
+    .then(r=>r.json())
+    .then(d=>setStatus(`引擎: ${d.engine} ✓ — 点击「新游戏」开始`))
+    .catch(()=>setStatus('⚠ 服务器未启动 (localhost:8000)'));
+});
+</script>
+</body>
+</html>
